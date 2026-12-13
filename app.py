@@ -30,10 +30,11 @@ st.set_page_config(
     layout="wide",
 )
 
-# ======================================================================================================================================================
+# ================================================================================
 # SEGMENT 2: ŚCIEŻKI PLIKÓW, ADRESY URL I SŁOWNIKI MAPUJĄCE
-# Definiujemy ścieżkę do pliku CSV utrzymywanego w repozytorium GitHub, adres GeoJSON województw, endpoint API BZP oraz słowniki tłumaczące CPV i TERYT.
-# ======================================================================================================================================================
+# Definiujemy ścieżkę do pliku CSV utrzymywanego w repozytorium GitHub,
+# adres GeoJSON województw, endpoint API BZP oraz słowniki tłumaczące CPV i TERYT.
+# ================================================================================
 
 CSV_PATH = "bzp_products_delivery.csv"
 GEOJSON_URL = "https://raw.githubusercontent.com/jusuff/PolandGeoJson/main/data/poland.voivodeships.json"
@@ -160,10 +161,11 @@ def classify_polish_day(d):
     return (weekday_name, "Dzień roboczy", False)
 
 
-# ==========================================================================================================================================================================================================================
+# =====================================================================================================================
 # SEGMENT 3: FUNKCJE CZYSZCZĄCE I POBIERANIE NAJŚWIEŻSZYCH DANYCH Z API BZP
-# Wyciągamy prefiksy CPV i kody TERYT, a także pobieramy z API BZP najświeższe ogłoszenia od bieżącego momentu wstecz, sortujemy malejąco po dacie publikacji i zwracamy do 500 najnowszych zamówień na produkty (Delivery).
-# ==========================================================================================================================================================================================================================
+# Wyciągamy prefiksy CPV i kody TERYT, a także pobieramy z API BZP najświeższe ogłoszenia od bieżącego momentu wstecz,
+# sortujemy malejąco po dacie publikacji i zwracamy do 500 najnowszych zamówień na produkty (Delivery).
+# =====================================================================================================================
 
 def extract_cpv_prefix(val) -> str:
     """Wyciąga 2 pierwsze cyfry z kodu CPV; w razie braku zwraca 'Brak CPV' lub 'Inne'."""
@@ -295,10 +297,11 @@ def fetch_live_500_delivery(refresh_nonce: int = 0) -> pd.DataFrame:
     return df_deliv.head(500).reset_index(drop=True)
 
 
-# ========================================================================================================================================
+# ===============================================================================
 # SEGMENT 4: PRZYGOTOWANIE TABELI I RYSOWANIE MAPY HOT-SPOTÓW
-# Standaryzujemy daty, kategorie CPV, miasta i kody TERYT, ładujemy GeoJSON województw i rysujemy mapę bez zewnętrznych kafelków mapowych.
-# ========================================================================================================================================
+# Standaryzujemy daty, kategorie CPV, miasta i kody TERYT, 
+# ładujemy GeoJSON województw i rysujemy mapę bez zewnętrznych kafelków mapowych.
+# ===============================================================================
 
 def prepare_df(data: pd.DataFrame) -> pd.DataFrame:
     """Filtruje dostawy (Delivery) oraz przygotowuje kolumny daty, CPV, miasta i województwa."""
@@ -466,7 +469,6 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
     ax.set_title(f"Mapa hot-spotów Polski ({title_suffix})", fontsize=11, pad=10)
     ax.set_xlabel("Długość geograficzna (°E)")
     ax.set_ylabel("Szerokość geograficzna (°N)")
-    ax.grid(True, linestyle="--", alpha=0.35)
     plt.tight_layout()
     return fig
 
@@ -606,7 +608,7 @@ st.sidebar.markdown(
                text-align: center;
                padding: 0.5rem 0.9rem;
                background-color: #262730;
-               color: #ffffff;
+               color: #ff0000;
                text-decoration: none;
                border-radius: 0.5rem;
                border: 1px solid rgba(250, 250, 250, 0.25);
