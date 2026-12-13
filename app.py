@@ -547,7 +547,7 @@ if not daily_counts.empty:
         title=f"Liczba ogłoszeń na produkty w ujęciu dziennym ({period_label})",
         labels={"pub_date": "Data publikacji", "liczba_przetargow": "Liczba przetargów"},
     )
-    st.plotly_chart(fig_trend, use_container_width=True)
+    st.plotly_chart(fig_trend, width="stretch")
 
 col_left, col_right = st.columns(2)
 
@@ -572,7 +572,7 @@ with col_left:
         labels={"liczba_przetargow": "Liczba przetargów", "product_category": "Kategoria"},
     )
     fig_p.update_traces(textposition="outside")
-    st.plotly_chart(fig_p, use_container_width=True)
+    st.plotly_chart(fig_p, width="stretch")
 
 with col_right:
     top10_cities = (
@@ -598,7 +598,7 @@ with col_right:
         labels={"liczba_przetargow": "Liczba przetargów", "city_clean": "Miasto"},
     )
     fig_c.update_traces(textposition="outside")
-    st.plotly_chart(fig_c, use_container_width=True)
+    st.plotly_chart(fig_c, width="stretch")
 
 st.subheader("Mapa hot-spotów według województw")
 voiv_geojson = load_voiv_geojson()
@@ -609,7 +609,7 @@ woj_counts = (
 )
 counts_map = dict(zip(woj_counts["teryt_2dig"], woj_counts["liczba_przetargow"]))
 fig_map = render_hotspot_map_matplotlib(voiv_geojson, counts_map, period_label)
-st.pyplot(fig_map, use_container_width=True)
+st.pyplot(fig_map, width="stretch")
 
 with st.expander("Podgląd przefiltrowanych ogłoszeń"):
     preview_cols = [
@@ -626,4 +626,4 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
         ]
         if c in df_filtered.columns
     ]
-    st.dataframe(df_filtered[preview_cols].head(100), use_container_width=True)
+    st.dataframe(df_filtered[preview_cols].head(100), width="stretch")
