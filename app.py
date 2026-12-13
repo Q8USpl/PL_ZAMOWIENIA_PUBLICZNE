@@ -88,9 +88,10 @@ TERYT_2DIG_TO_NAME = {
 
 
 # ================================================================================================================================================
-# SEGMENT 3: FUNKCJE CZYSZCZĄCE I POBIERANIE DANYCH NA ŻYWO Z API BZP
-# Wyciągamy prefiksy CPV i kody TERYT, a także pobieramy z API BZP partię
-# do 500 najnowszych ogłoszeń z obsługą limitów zapytań (429 / 5xx).
+# SEGMENT 3: FUNKCJE CZYSZCZĄCE I POBIERANIE NAJŚWIEŻSZYCH DANYCH Z API BZP
+# Wyciągamy prefiksy CPV i kody TERYT, a także pobieramy z API BZP najświeższe
+# ogłoszenia od bieżącego momentu wstecz, sortujemy malejąco po dacie
+# publikacji i zwracamy do 500 najnowszych zamówień na produkty (Delivery).
 # ================================================================================================================================================
 
 def extract_cpv_prefix(val) -> str:
@@ -120,7 +121,7 @@ def _live_get_batch(session: requests.Session, params: dict) -> list[dict]:
     """Wykonuje zapytanie GET do API BZP z odstępem między próbami oraz obsługą 429/5xx."""
     headers = {"User-Agent": "Streamlit-BZP-App/1.0", "Accept": "application/json"}
     for attempt in range(1, 6):
-        time.sleep(0.75 + random.uniform(0.05, 0.25))
+        time.sleep(0.5 + random.uniform(0.05, 0.2))
         try:
             resp = session.get(BZP_API_URL, params=params, headers=headers, timeout=30)
             if resp.status_code == 200:
@@ -145,28 +146,79 @@ def _live_get_batch(session: requests.Session, params: dict) -> list[dict]:
     return []
 
 
-@st.cache_data(ttl=1800, show_spinner="Pobieranie z API e-Zamówień (ostatnie 500 zamówień)...")
+@st.cache_data(ttl=600, show_spinner="Pobieranie najświeższych 500 zamówień z API e-Zamówień...")
 def fetch_live_500_delivery(refresh_nonce: int = 0) -> pd.DataFrame:
-    """Pobiera z API BZP partię do 500 najnowszych ogłoszeń i filtruje produkty (Delivery)."""
+    """
+    Pobiera na żywo najświeższe ogłoszenia z API BZP (idąc wstecz od aktualnego czasu UTC),
+    filtruje wyłącznie zamówienia na produkty (Delivery), sortuje malejąco po publicationDate
+    i zwraca maksymalnie 500 najbardziej aktualnych rekordów.
+    """
     _ = refresh_nonce
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    start_dt = now_utc - timedelta(days=14)
 
-    params = {
-        "NoticeType": "ContractNotice",
-        "PublicationDateFrom": start_dt.strftime("%Y-%m-%dT00:00:00"),
-        "PublicationDateTo": now_utc.strftime("%Y-%m-%dT23:59:59"),
-        "PageSize": 500,
-    }
+    collected_delivery: list[dict] = []
+    seen_ids: set[str] = set()
+
+    # Sprawdzamy najpierw ostatnie 3 dni, a jeśli dostaw jest mniej niż 500, cofamy się dalej (do 21 dni)
+    windows = [
+        (now_utc - timedelta(days=3), now_utc),
+        (now_utc - timedelta(days=7), now_utc - timedelta(days=3, seconds=1)),
+        (now_utc - timedelta(days=14), now_utc - timedelta(days=7, seconds=1)),
+        (now_utc - timedelta(days=21), now_utc - timedelta(days=14, seconds=1)),
+    ]
 
     with requests.Session() as session:
-        batch = _live_get_batch(session, params)
+        for win_from, win_to in windows:
+            if len(collected_delivery) >= 500:
+                break
 
-    df_live = pd.DataFrame(batch)
-    if df_live.empty or "orderType" not in df_live.columns:
+            search_after = None
+            while True:
+                params = {
+                    "NoticeType": "ContractNotice",
+                    "PublicationDateFrom": win_from.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "PublicationDateTo": win_to.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "PageSize": 500,
+                }
+                if search_after:
+                    params["SearchAfter"] = search_after
+
+                batch = _live_get_batch(session, params)
+                if not batch:
+                    break
+
+                for row in batch:
+                    rid = str(row.get("objectId") or row.get("bzpNumber") or "")
+                    if rid and rid in seen_ids:
+                        continue
+                    if rid:
+                        seen_ids.add(rid)
+
+                    if str(row.get("orderType", "")).strip() == "Delivery":
+                        collected_delivery.append(row)
+
+                if len(batch) < 500:
+                    break
+
+                last_id = batch[-1].get("objectId")
+                if not last_id or last_id == search_after:
+                    break
+                search_after = last_id
+
+    if not collected_delivery:
         return pd.DataFrame()
 
-    df_deliv = df_live[df_live["orderType"].astype(str).str.strip() == "Delivery"].copy()
+    df_deliv = pd.DataFrame(collected_delivery)
+
+    # Sortujemy malejąco po dacie publikacji, aby na górze były najświeższe ogłoszenia
+    if "publicationDate" in df_deliv.columns:
+        parsed_pub = pd.to_datetime(df_deliv["publicationDate"], errors="coerce", utc=True)
+        df_deliv = (
+            df_deliv.assign(_pub_sort=parsed_pub)
+            .sort_values("_pub_sort", ascending=False, na_position="last")
+            .drop(columns=["_pub_sort"])
+        )
+
     return df_deliv.head(500).reset_index(drop=True)
 
 
@@ -348,8 +400,7 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
 # ===================================================================================================================================================================================================================
 # SEGMENT 5: PRZEŁĄCZNIK ŹRÓDŁA DANYCH (CSV Z REPOZYTORIUM / ŻYWE API 500) ORAZ FILTRY
 # Zapewniamy widoczny przełącznik segmentowy między wczytaniem pliku CSV
-# z repozytorium a podłączeniem na żywo do API (ostatnie 500 zamówień), bez
-# zapisywania danych na dysk oraz bez sztywnych danych awaryjnych.
+# z repozytorium a podłączeniem na żywo do API (ostatnie 500 zamówień).
 # ===================================================================================================================================================================================================================
 
 if "api_refresh_nonce" not in st.session_state:
