@@ -299,7 +299,7 @@ def fetch_live_500_delivery(refresh_nonce: int = 0) -> pd.DataFrame:
 
 # ===============================================================================
 # SEGMENT 4: PRZYGOTOWANIE TABELI I RYSOWANIE MAPY HOT-SPOTÓW
-# Standaryzujemy daty, kategorie CPV, miasta i kody TERYT, 
+# Standaryzujemy daty, kategorie CPV, miasta i kody TERYT,
 # ładujemy GeoJSON województw i rysujemy mapę bez zewnętrznych kafelków mapowych.
 # ===============================================================================
 
@@ -431,56 +431,57 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
     )
 
     if not df_hot.empty:
-            max_cnt = max(int(df_hot["liczba_przetargow"].max()), 1)
-            sizes = (df_hot["liczba_przetargow"] / max_cnt) * 650 + 80
-            ax.scatter(
-                df_hot["lon"],
-                df_hot["lat"],
-                s=sizes,
-                color="#D32F2F",
-                edgecolors="#111111",
-                linewidths=1.1,
-                alpha=0.85,
-                zorder=4,
-                label="Centrum województwa (wielkość ~ liczba przetargów)",
+        max_cnt = max(int(df_hot["liczba_przetargow"].max()), 1)
+        sizes = (df_hot["liczba_przetargow"] / max_cnt) * 650 + 80
+        ax.scatter(
+            df_hot["lon"],
+            df_hot["lat"],
+            s=sizes,
+            color="#D32F2F",
+            edgecolors="#111111",
+            linewidths=1.1,
+            alpha=0.85,
+            zorder=4,
+            label="Centrum województwa (wielkość ~ liczba przetargów)",
+        )
+
+        ax.legend(
+            loc="lower left",
+            fontsize=8,
+            framealpha=0.9,
+            facecolor="white",
+            edgecolor="#CCCCCC",
+        )
+
+        for _, r in df_hot.iterrows():
+            ax.annotate(
+                f"{r['wojewodztwo'][:6]}.\n({int(r['liczba_przetargow'])})",
+                xy=(r["lon"], r["lat"]),
+                xytext=(0, -10),
+                textcoords="offset points",
+                fontsize=7.2,
+                ha="center",
+                va="top",
+                color="#111111",
+                fontweight="bold",
+                zorder=5,
+                bbox=dict(boxstyle="round,pad=0.14", facecolor="white", alpha=0.72, edgecolor="none"),
             )
 
-            ax.legend(
-                loc="lower left",
-                fontsize=8,
-                framealpha=0.9,
-                facecolor="white",
-                edgecolor="#CCCCCC",
-            )
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+    sm.set_array([])
+    cbar = fig.colorbar(sm, ax=ax, fraction=0.036, pad=0.02)
+    cbar.set_label("Liczba przetargów", fontsize=9.5)
 
-            for _, r in df_hot.iterrows():
-                ax.annotate(
-                    f"{r['wojewodztwo'][:6]}.\n({int(r['liczba_przetargow'])})",
-                    xy=(r["lon"], r["lat"]),
-                    xytext=(0, -10),
-                    textcoords="offset points",
-                    fontsize=7.2,
-                    ha="center",
-                    va="top",
-                    color="#111111",
-                    fontweight="bold",
-                    zorder=5,
-                    bbox=dict(boxstyle="round,pad=0.14", facecolor="white", alpha=0.72, edgecolor="none"),
-                )
-
-        sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
-        sm.set_array([])
-        cbar = fig.colorbar(sm, ax=ax, fraction=0.036, pad=0.02)
-        cbar.set_label("Liczba przetargów", fontsize=9.5)
-
-        ax.set_xlim(13.8, 24.5)
-        ax.set_ylim(48.9, 55.1)
-        ax.set_aspect(1.35)
-        ax.set_title(f"Mapa hot-spotów Polski ({title_suffix})", fontsize=11, pad=10)
-        ax.set_xlabel("Długość geograficzna (°E)")
-        ax.set_ylabel("Szerokość geograficzna (°N)")
-        plt.tight_layout()
-        return fig
+    ax.set_xlim(13.8, 24.5)
+    ax.set_ylim(48.9, 55.1)
+    ax.set_aspect(1.35)
+    ax.set_title(f"Mapa hot-spotów Polski ({title_suffix})", fontsize=11, pad=10)
+    ax.set_xlabel("Długość geograficzna (°E)")
+    ax.set_ylabel("Szerokość geograficzna (°N)")
+    ax.grid(False)
+    plt.tight_layout()
+    return fig
 
 
 # ============================================================================================================================================
@@ -636,7 +637,7 @@ st.sidebar.markdown(
 
 # =======================================================================================================
 # SEGMENT 6: METRYKI, WYKRESY (DYNAMIKA Z DNIAMI TYGODNIA, TOP 10 PRODUKTÓW, TOP 10 MIAST),
-# MAPA HOT-SPOTÓW, PODGLĄD TABELI
+# MAPA HOT-SPOTÓW, TABELA OGŁOSZEŃ
 # =======================================================================================================
 
 st.title("Przetargi publiczne na produkty (e-Zamówienia / BZP)")
@@ -768,6 +769,11 @@ with col_right:
     st.plotly_chart(fig_c, width="stretch")
 
 st.subheader("Mapa hot-spotów przetargowych według województw")
+st.info(
+    "**Jak czytać tę mapę:** "
+    "**Kolor województwa** (skala *YlOrRd*, pasek po prawej) pokazuje liczbę ogłoszeń na produkty (*Delivery*) w danym województwie (`TERYT = terc`). "
+    "**Czerwone kółko** oznacza przybliżone centrum województwa — jego **rozmiar** rośnie wraz z liczbą przetargów, a etykieta **pod kółkiem** podaje skrót nazwy województwa oraz dokładną liczbę zamówień."
+)
 voiv_geojson = load_voiv_geojson()
 woj_counts = (
     df_filtered[df_filtered["teryt_2dig"] != ""]
@@ -777,6 +783,7 @@ woj_counts = (
 counts_map = dict(zip(woj_counts["teryt_2dig"], woj_counts["liczba_przetargow"]))
 fig_map = render_hotspot_map_matplotlib(voiv_geojson, counts_map, period_label)
 st.pyplot(fig_map, width="stretch")
+
 
 def build_ezamowienia_url(row: pd.Series) -> str:
     """Buduje adres URL do ogłoszenia w serwisie e-Zamówienia na podstawie objectId lub bzpNumber."""
