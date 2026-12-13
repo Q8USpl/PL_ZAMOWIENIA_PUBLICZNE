@@ -778,7 +778,7 @@ def build_ezamowienia_url(row: pd.Series) -> str:
     return "https://ezamowienia.gov.pl/mo-client-board/bzp/list"
 
 
-with st.expander("Podgląd przefiltrowanych ogłoszeń"):
+with st.table("Podgląd przefiltrowanych ogłoszeń"):
     df_table = df_filtered.copy()
     df_table["link_ezamowienia"] = df_table.apply(build_ezamowienia_url, axis=1)
 
