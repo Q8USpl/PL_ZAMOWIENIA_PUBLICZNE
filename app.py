@@ -1,5 +1,5 @@
 # Generowanie pliku app.py (do uruchomienia w Streamlit / przesłania na GitHub)
-# można wyłączyć celem zrobienia
+# można usunąć znak '#' celem zbudowania pliku app.py
 #%%writefile app.py
 
 # ===============================================================================
@@ -20,6 +20,7 @@ from matplotlib.patches import Polygon
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import requests
 import streamlit as st
 
@@ -29,11 +30,10 @@ st.set_page_config(
     layout="wide",
 )
 
-# =================================================================================================================================================================
+# ======================================================================================================================================================
 # SEGMENT 2: ŚCIEŻKI PLIKÓW, ADRESY URL I SŁOWNIKI MAPUJĄCE
-# Definiujemy ścieżkę do pliku CSV utrzymywanego w repozytorium GitHub, adres
-# GeoJSON województw, endpoint API BZP oraz słowniki tłumaczące CPV i TERYT.
-# =================================================================================================================================================================
+# Definiujemy ścieżkę do pliku CSV utrzymywanego w repozytorium GitHub, adres GeoJSON województw, endpoint API BZP oraz słowniki tłumaczące CPV i TERYT.
+# ======================================================================================================================================================
 
 CSV_PATH = "bzp_products_delivery.csv"
 GEOJSON_URL = "https://raw.githubusercontent.com/jusuff/PolandGeoJson/main/data/poland.voivodeships.json"
@@ -86,13 +86,84 @@ TERYT_2DIG_TO_NAME = {
     "32": "Zachodniopomorskie",
 }
 
+# Polskie nazwy dni tygodnia oraz funkcje rozpoznające weekendy i święta państwowe
 
-# ================================================================================================================================================
+PL_WEEKDAYS = {
+    0: "Poniedziałek",
+    1: "Wtorek",
+    2: "Środa",
+    3: "Czwartek",
+    4: "Piątek",
+    5: "Sobota",
+    6: "Niedziela",
+}
+
+
+def _easter_sunday(year: int):
+    """Wyznacza datę Wielkanocy dla zadanego roku (algorytm Anonymous Gregorian)."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return datetime(year, month, day).date()
+
+
+def classify_polish_day(d):
+    """
+    Zwraca krotkę: (nazwa_dnia_tygodnia, status_dnia, czy_weekend_lub_swieto).
+    Uwzględnia soboty, niedziele oraz polskie święta ustawowo wolne od pracy.
+    """
+    if pd.isna(d):
+        return ("Nieznany", "Nieznany", False)
+
+    dt = d if not isinstance(d, pd.Timestamp) else d.date()
+    weekday_name = PL_WEEKDAYS.get(dt.weekday(), "")
+    is_weekend = dt.weekday() in (5, 6)
+
+    fixed_holidays = {
+        (1, 1): "Nowy Rok",
+        (1, 6): "Święto Trzech Króli",
+        (5, 1): "Święto Pracy",
+        (5, 3): "Święto Narodowe Trzeciego Maja",
+        (8, 15): "Wniebowzięcie NMP / Święto Wojska Polskiego",
+        (11, 1): "Wszystkich Świętych",
+        (11, 11): "Narodowe Święto Niepodległości",
+        (12, 25): "Boże Narodzenie (pierwszy dzień)",
+        (12, 26): "Boże Narodzenie (drugi dzień)",
+    }
+
+    easter = _easter_sunday(dt.year)
+    movable_holidays = {
+        easter: "Wielkanoc",
+        easter + timedelta(days=1): "Poniedziałek Wielkanocny",
+        easter + timedelta(days=60): "Boże Ciało",
+    }
+
+    holiday_name = fixed_holidays.get((dt.month, dt.day)) or movable_holidays.get(dt)
+
+    if holiday_name and is_weekend:
+        return (weekday_name, f"Święto ({holiday_name}) + Weekend", True)
+    if holiday_name:
+        return (weekday_name, f"Święto ({holiday_name})", True)
+    if is_weekend:
+        return (weekday_name, "Weekend", True)
+    return (weekday_name, "Dzień roboczy", False)
+
+
+# ==========================================================================================================================================================================================================================
 # SEGMENT 3: FUNKCJE CZYSZCZĄCE I POBIERANIE NAJŚWIEŻSZYCH DANYCH Z API BZP
-# Wyciągamy prefiksy CPV i kody TERYT, a także pobieramy z API BZP najświeższe
-# ogłoszenia od bieżącego momentu wstecz, sortujemy malejąco po dacie
-# publikacji i zwracamy do 500 najnowszych zamówień na produkty (Delivery).
-# ================================================================================================================================================
+# Wyciągamy prefiksy CPV i kody TERYT, a także pobieramy z API BZP najświeższe ogłoszenia od bieżącego momentu wstecz, sortujemy malejąco po dacie publikacji i zwracamy do 500 najnowszych zamówień na produkty (Delivery).
+# ==========================================================================================================================================================================================================================
 
 def extract_cpv_prefix(val) -> str:
     """Wyciąga 2 pierwsze cyfry z kodu CPV; w razie braku zwraca 'Brak CPV' lub 'Inne'."""
@@ -160,6 +231,7 @@ def fetch_live_500_delivery(refresh_nonce: int = 0) -> pd.DataFrame:
     seen_ids: set[str] = set()
 
     # Sprawdzamy najpierw ostatnie 3 dni, a jeśli dostaw jest mniej niż 500, cofamy się dalej (do 21 dni)
+
     windows = [
         (now_utc - timedelta(days=3), now_utc),
         (now_utc - timedelta(days=7), now_utc - timedelta(days=3, seconds=1)),
@@ -210,7 +282,8 @@ def fetch_live_500_delivery(refresh_nonce: int = 0) -> pd.DataFrame:
 
     df_deliv = pd.DataFrame(collected_delivery)
 
-    # Sortujemy malejąco po dacie publikacji, aby na górze były najświeższe ogłoszenia
+    # Sortujemy malejąco po dacie publikacji, aby otrzymywać najświeższe zamówienia
+
     if "publicationDate" in df_deliv.columns:
         parsed_pub = pd.to_datetime(df_deliv["publicationDate"], errors="coerce", utc=True)
         df_deliv = (
@@ -236,6 +309,7 @@ def prepare_df(data: pd.DataFrame) -> pd.DataFrame:
         d = d[d["orderType"].astype(str).str.strip() == "Delivery"].copy()
 
     # Parsowanie daty publikacji do obiektu datetime.date w strefie Europe/Warsaw
+
     if "publicationDate" in d.columns:
         dt_series = pd.to_datetime(d["publicationDate"], errors="coerce", utc=True)
         d["pub_date"] = dt_series.dt.tz_convert("Europe/Warsaw").dt.date
@@ -397,11 +471,10 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
     return fig
 
 
-# ===================================================================================================================================================================================================================
+# ============================================================================================================================================
 # SEGMENT 5: PRZEŁĄCZNIK ŹRÓDŁA DANYCH (CSV Z REPOZYTORIUM / ŻYWE API 500) ORAZ FILTRY
-# Zapewniamy widoczny przełącznik segmentowy między wczytaniem pliku CSV
-# z repozytorium a podłączeniem na żywo do API (ostatnie 500 zamówień).
-# ===================================================================================================================================================================================================================
+# Zapewniamy widoczny przełącznik segmentowy między wczytaniem pliku CSV z repozytorium a podłączeniem na żywo do API (ostatnie 500 zamówień).
+# ============================================================================================================================================
 
 if "api_refresh_nonce" not in st.session_state:
     st.session_state["api_refresh_nonce"] = 0
@@ -550,7 +623,8 @@ st.sidebar.markdown(
 
 
 # =======================================================================================================
-# SEGMENT 6: METRYKI, WYKRESY (DYNAMIKA, TOP 10 PRODUKTÓW, TOP 10 MIAST), MAPA HOT-SPOTÓW, PODGLĄD TABELI
+# SEGMENT 6: METRYKI, WYKRESY (DYNAMIKA Z DNIAMI TYGODNIA, TOP 10 PRODUKTÓW, TOP 10 MIAST),
+# MAPA HOT-SPOTÓW, PODGLĄD TABELI
 # =======================================================================================================
 
 st.title("Przetargi publiczne na produkty (e-Zamówienia / BZP)")
@@ -576,13 +650,57 @@ daily_counts = (
     .sort_values("pub_date")
 )
 if not daily_counts.empty:
-    fig_trend = px.line(
-        daily_counts,
-        x="pub_date",
-        y="liczba_przetargow",
-        markers=True,
-        title=f"Liczba ogłoszeń na produkty w ujęciu dziennym ({period_label})",
-        labels={"pub_date": "Data publikacji", "liczba_przetargow": "Liczba przetargów"},
+    day_info = daily_counts["pub_date"].apply(classify_polish_day)
+    daily_counts["dzien_tygodnia"] = [x[0] for x in day_info]
+    daily_counts["typ_dnia"] = [x[1] for x in day_info]
+    daily_counts["czy_weekend_swieto"] = [x[2] for x in day_info]
+
+    marker_colors = [
+        "#E53935" if is_special else "#1F77B4"
+        for is_special in daily_counts["czy_weekend_swieto"]
+    ]
+
+    fig_trend = go.Figure()
+
+    fig_trend.add_trace(
+        go.Scatter(
+            x=daily_counts["pub_date"],
+            y=daily_counts["liczba_przetargow"],
+            mode="lines",
+            line=dict(color="#90CAF9", width=2),
+            name="Trend dzienny",
+            hoverinfo="skip",
+        )
+    )
+
+    fig_trend.add_trace(
+        go.Scatter(
+            x=daily_counts["pub_date"],
+            y=daily_counts["liczba_przetargow"],
+            mode="markers+text",
+            text=daily_counts["dzien_tygodnia"].str[:3],
+            textposition="top center",
+            marker=dict(
+                size=11,
+                color=marker_colors,
+                line=dict(width=1.5, color="#111111"),
+            ),
+            customdata=daily_counts[["dzien_tygodnia", "typ_dnia", "liczba_przetargow"]].values,
+            hovertemplate=(
+                "<b>Data: %{x}</b> (%{customdata[0]})<br>"
+                "Status dnia: <b>%{customdata[1]}</b><br>"
+                "Liczba przetargów: <b>%{customdata[2]}</b><extra></extra>"
+            ),
+            name="Dni (czerwony = weekend / święto)",
+        )
+    )
+
+    fig_trend.update_layout(
+        title=f"Liczba ogłoszeń na produkty w ujęciu dziennym ({period_label}) — czerwony: weekend lub święto",
+        xaxis_title="Data publikacji",
+        yaxis_title="Liczba przetargów",
+        height=430,
+        margin=dict(l=20, r=20, t=55, b=40),
     )
     st.plotly_chart(fig_trend, width="stretch")
 
@@ -637,7 +755,7 @@ with col_right:
     fig_c.update_traces(textposition="outside")
     st.plotly_chart(fig_c, width="stretch")
 
-st.subheader("Mapa hot-spotów według województw")
+st.subheader("Mapa hot-spotów przetargowych według województw")
 voiv_geojson = load_voiv_geojson()
 woj_counts = (
     df_filtered[df_filtered["teryt_2dig"] != ""]
