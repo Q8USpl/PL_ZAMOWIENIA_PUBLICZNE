@@ -510,24 +510,27 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
     ]
     st.dataframe(df_filtered[preview_cols].head(100), use_container_width=True)
 
-    # --- Przycisk na samym dole strony (otwiera link w nowej karcie przeglądarki) ---
+# --- Guzik "Konsola Administratora" na samym dole lewego paska bocznego ---
 ADMIN_CONSOLE_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
-st.markdown("---")
-st.markdown(
+st.sidebar.markdown("---")
+st.sidebar.markdown(
     f"""
-    <div style="display: flex; justify-content: flex-end; margin-top: 12px; margin-bottom: 24px;">
+    <div style="margin-top: 8px; margin-bottom: 12px;">
         <a href="{ADMIN_CONSOLE_URL}" target="_blank" rel="noopener noreferrer"
            style="
-               display: inline-block;
-               padding: 0.5rem 1rem;
+               display: block;
+               width: 100%;
+               text-align: center;
+               padding: 0.5rem 0.9rem;
                background-color: #262730;
                color: #ffffff;
                text-decoration: none;
                border-radius: 0.5rem;
-               border: 1px solid rgba(250, 250, 250, 0.2);
+               border: 1px solid rgba(250, 250, 250, 0.25);
                font-weight: 500;
                font-size: 0.9rem;
+               box-sizing: border-box;
            ">
             Konsola Administratora
         </a>
