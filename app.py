@@ -778,65 +778,62 @@ def build_ezamowienia_url(row: pd.Series) -> str:
     return "https://ezamowienia.gov.pl/mo-client-board/bzp/list"
 
 
-with st.table("Podgląd przefiltrowanych ogłoszeń"):
-    df_table = df_filtered.copy()
-    df_table["link_ezamowienia"] = df_table.apply(build_ezamowienia_url, axis=1)
+st.subheader("Przefiltrowane ogłoszenia o przetargach")
 
-    preview_cols = [
-        c
-        for c in [
-            "pub_date",
-            "bzpNumber",
-            "product_category",
-            "cpvCode",
-            "organizationName",
-            "organizationNationalId",
-            "city_clean",
-            "wojewodztwo",
-            "orderObject",
-            "link_ezamowienia",
-        ]
-        if c in df_table.columns
+df_table = df_filtered.copy()
+df_table["link_ezamowienia"] = df_table.apply(build_ezamowienia_url, axis=1)
+
+preview_cols = [
+    c
+    for c in [
+        "pub_date",
+        "bzpNumber",
+        "product_category",
+        "cpvCode",
+        "organizationName",
+        "city_clean",
+        "wojewodztwo",
+        "orderObject",
+        "link_ezamowienia",
     ]
+    if c in df_table.columns
+]
 
-    column_cfg = {
-        "pub_date": st.column_config.DateColumn(
-            label="Data publikacji",
-            format="YYYY-MM-DD",
-        ),
-        "bzpNumber": st.column_config.TextColumn(
-            label="Numer BZP",
-        ),
-        "product_category": st.column_config.TextColumn(
-            label="Kategoria produktu",
-        ),
-        "cpvCode": st.column_config.TextColumn(
-            label="Kod CPV",
-        ),
-        "organizationName": st.column_config.TextColumn(
-            label="Zamawiający",
-        ),
-        "organizationNationalId": st.column_config.TextColumn(
-            label="NIP",
-        ),
-        "city_clean": st.column_config.TextColumn(
-            label="Miasto",
-        ),
-        "wojewodztwo": st.column_config.TextColumn(
-            label="Województwo",
-        ),
-        "orderObject": st.column_config.TextColumn(
-            label="Przedmiot zamówienia",
-        ),
-        "link_ezamowienia": st.column_config.LinkColumn(
-            label="Link do ogłoszenia",
-            display_text="Otwórz w e-Zamówieniach ↗",
-        ),
-    }
+column_cfg = {
+    "pub_date": st.column_config.DateColumn(
+        label="Data publikacji",
+        format="YYYY-MM-DD",
+    ),
+    "bzpNumber": st.column_config.TextColumn(
+        label="Numer BZP",
+    ),
+    "product_category": st.column_config.TextColumn(
+        label="Kategoria produktu",
+    ),
+    "cpvCode": st.column_config.TextColumn(
+        label="Kod CPV",
+    ),
+    "organizationName": st.column_config.TextColumn(
+        label="Zamawiający",
+    ),
+    "city_clean": st.column_config.TextColumn(
+        label="Miasto",
+    ),
+    "wojewodztwo": st.column_config.TextColumn(
+        label="Województwo",
+    ),
+    "orderObject": st.column_config.TextColumn(
+        label="Przedmiot zamówienia",
+    ),
+    "link_ezamowienia": st.column_config.LinkColumn(
+        label="Link do ogłoszenia",
+        display_text="Otwórz w e-Zamówieniach ↗",
+    ),
+}
 
-    st.dataframe(
-        df_table[preview_cols].head(200),
-        column_config=column_cfg,
-        hide_index=True,
-        width="stretch",
-    )
+st.dataframe(
+    df_table[preview_cols].head(100),
+    column_config=column_cfg,
+    hide_index=True,
+    width="stretch",
+)
