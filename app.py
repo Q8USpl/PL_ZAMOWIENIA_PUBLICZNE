@@ -509,3 +509,29 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
         if c in df_filtered.columns
     ]
     st.dataframe(df_filtered[preview_cols].head(100), use_container_width=True)
+
+    # --- Przycisk na samym dole strony (otwiera link w nowej karcie przeglądarki) ---
+ADMIN_CONSOLE_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+st.markdown("---")
+st.markdown(
+    f"""
+    <div style="display: flex; justify-content: flex-end; margin-top: 12px; margin-bottom: 24px;">
+        <a href="{ADMIN_CONSOLE_URL}" target="_blank" rel="noopener noreferrer"
+           style="
+               display: inline-block;
+               padding: 0.5rem 1rem;
+               background-color: #262730;
+               color: #ffffff;
+               text-decoration: none;
+               border-radius: 0.5rem;
+               border: 1px solid rgba(250, 250, 250, 0.2);
+               font-weight: 500;
+               font-size: 0.9rem;
+           ">
+            Konsola Administratora
+        </a>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
