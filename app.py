@@ -790,6 +790,7 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
             "product_category",
             "cpvCode",
             "organizationName",
+            "organizationNationalId",
             "city_clean",
             "wojewodztwo",
             "orderObject",
@@ -815,6 +816,9 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
         "organizationName": st.column_config.TextColumn(
             label="Zamawiający",
         ),
+        "organizationNationalId": st.column_config.TextColumn(
+            label="NIP",
+        ),
         "city_clean": st.column_config.TextColumn(
             label="Miasto",
         ),
@@ -831,7 +835,7 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
     }
 
     st.dataframe(
-        df_table[preview_cols].head(100),
+        df_table[preview_cols].head(200),
         column_config=column_cfg,
         hide_index=True,
         width="stretch",
