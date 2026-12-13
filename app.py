@@ -766,7 +766,22 @@ counts_map = dict(zip(woj_counts["teryt_2dig"], woj_counts["liczba_przetargow"])
 fig_map = render_hotspot_map_matplotlib(voiv_geojson, counts_map, period_label)
 st.pyplot(fig_map, width="stretch")
 
+def build_ezamowienia_url(row: pd.Series) -> str:
+    """Buduje adres URL do ogłoszenia w serwisie e-Zamówienia na podstawie objectId lub bzpNumber."""
+    obj_id = str(row.get("objectId") or "").strip()
+    bzp_num = str(row.get("bzpNumber") or "").strip()
+
+    if obj_id and obj_id.lower() not in ("nan", "none"):
+        return f"https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/{obj_id}"
+    if bzp_num and bzp_num.lower() not in ("nan", "none"):
+        return f"https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/{bzp_num}"
+    return "https://ezamowienia.gov.pl/mo-client-board/bzp/list"
+
+
 with st.expander("Podgląd przefiltrowanych ogłoszeń"):
+    df_table = df_filtered.copy()
+    df_table["link_ezamowienia"] = df_table.apply(build_ezamowienia_url, axis=1)
+
     preview_cols = [
         c
         for c in [
@@ -778,7 +793,21 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
             "city_clean",
             "wojewodztwo",
             "orderObject",
+            "link_ezamowienia",
         ]
-        if c in df_filtered.columns
+        if c in df_table.columns
     ]
-    st.dataframe(df_filtered[preview_cols].head(100), width="stretch")
+
+    column_cfg = {
+        "link_ezamowienia": st.column_config.LinkColumn(
+            label="Link do ogłoszenia",
+            display_text="Otwórz w e-Zamówieniach ↗",
+        )
+    }
+
+    st.dataframe(
+        df_table[preview_cols].head(100),
+        column_config=column_cfg,
+        hide_index=True,
+        width="stretch",
+    )
