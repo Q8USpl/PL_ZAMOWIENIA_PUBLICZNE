@@ -771,7 +771,7 @@ with col_right:
 st.subheader("Mapa hot-spotów przetargowych według województw")
 st.info(
     "**Jak czytać tę mapę:** "
-    "**Kolor województwa** (skala *YlOrRd*, pasek po prawej) pokazuje liczbę ogłoszeń na produkty (*Delivery*) w danym województwie (`TERYT = terc`). "
+    "**Kolor województwa** (pasek po prawej) pokazuje liczbę ogłoszeń na produkty (*Dostawy*) w danym województwie. "
     "**Czerwone kółko** oznacza przybliżone centrum województwa — jego **rozmiar** rośnie wraz z liczbą przetargów, a etykieta **pod kółkiem** podaje skrót nazwy województwa oraz dokładną liczbę zamówień."
 )
 voiv_geojson = load_voiv_geojson()
