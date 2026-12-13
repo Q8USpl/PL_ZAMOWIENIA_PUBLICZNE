@@ -772,9 +772,9 @@ def build_ezamowienia_url(row: pd.Series) -> str:
     bzp_num = str(row.get("bzpNumber") or "").strip()
 
     if obj_id and obj_id.lower() not in ("nan", "none"):
-        return f"https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/{obj_id}"
+        return f"https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{obj_id}"
     if bzp_num and bzp_num.lower() not in ("nan", "none"):
-        return f"https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/{bzp_num}"
+        return f"https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{bzp_num}"
     return "https://ezamowienia.gov.pl/mo-client-board/bzp/list"
 
 
