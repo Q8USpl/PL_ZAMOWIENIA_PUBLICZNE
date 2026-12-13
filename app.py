@@ -444,14 +444,15 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
             alpha=0.85,
             zorder=4,
         )
-        for _, r in df_hot.iterrows():
-            ax.text(
-                r["lon"],
-                r["lat"],
+       for _, r in df_hot.iterrows():
+            ax.annotate(
                 f"{r['wojewodztwo'][:6]}.\n({int(r['liczba_przetargow'])})",
+                xy=(r["lon"], r["lat"]),
+                xytext=(0, -10),
+                textcoords="offset points",
                 fontsize=7.2,
                 ha="center",
-                va="center",
+                va="top",
                 color="#111111",
                 fontweight="bold",
                 zorder=5,
