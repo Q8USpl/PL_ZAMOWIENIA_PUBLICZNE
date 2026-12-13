@@ -604,7 +604,7 @@ selected_cat = st.sidebar.selectbox("Kategoria produktu (CPV):", categories_avai
 if selected_cat != "Wszystkie":
     df_filtered = df_filtered[df_filtered["product_category"] == selected_cat].copy()
 
-# Guzik Konsola Administratora
+# Guzik Konsola Administratora (czerwony przycisk z białym pogrubionym tekstem)
 
 ADMIN_CONSOLE_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
@@ -617,14 +617,14 @@ st.sidebar.markdown(
                display: block;
                width: 100%;
                text-align: center;
-               padding: 0.5rem 0.9rem;
-               background-color: #262730;
-               color: #ff0000;
+               padding: 0.55rem 0.9rem;
+               background-color: #D32F2F;
+               color: #FFFFFF;
                text-decoration: none;
                border-radius: 0.5rem;
-               border: 1px solid rgba(250, 250, 250, 0.25);
-               font-weight: 500;
-               font-size: 0.9rem;
+               border: 1px solid #B71C1C;
+               font-weight: 700;
+               font-size: 0.92rem;
                box-sizing: border-box;
            ">
             Konsola Administratora
@@ -810,6 +810,7 @@ preview_cols = [
         "product_category",
         "cpvCode",
         "organizationName",
+        "organizationNationalId",
         "city_clean",
         "wojewodztwo",
         "orderObject",
@@ -834,6 +835,9 @@ column_cfg = {
     ),
     "organizationName": st.column_config.TextColumn(
         label="Zamawiający",
+    ),
+    "organizationNationalId": st.column_config.TextColumn(
+        label="NIP",
     ),
     "city_clean": st.column_config.TextColumn(
         label="Miasto",
