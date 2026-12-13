@@ -799,10 +799,35 @@ with st.expander("Podgląd przefiltrowanych ogłoszeń"):
     ]
 
     column_cfg = {
+        "pub_date": st.column_config.DateColumn(
+            label="Data publikacji",
+            format="YYYY-MM-DD",
+        ),
+        "bzpNumber": st.column_config.TextColumn(
+            label="Numer BZP",
+        ),
+        "product_category": st.column_config.TextColumn(
+            label="Kategoria produktu",
+        ),
+        "cpvCode": st.column_config.TextColumn(
+            label="Kod CPV",
+        ),
+        "organizationName": st.column_config.TextColumn(
+            label="Zamawiający",
+        ),
+        "city_clean": st.column_config.TextColumn(
+            label="Miasto",
+        ),
+        "wojewodztwo": st.column_config.TextColumn(
+            label="Województwo",
+        ),
+        "orderObject": st.column_config.TextColumn(
+            label="Przedmiot zamówienia",
+        ),
         "link_ezamowienia": st.column_config.LinkColumn(
             label="Link do ogłoszenia",
             display_text="Otwórz w e-Zamówieniach ↗",
-        )
+        ),
     }
 
     st.dataframe(
