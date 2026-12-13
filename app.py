@@ -30,14 +30,74 @@ st.set_page_config(
 )
 
 # =================================================================================================================================================================
-# SEGMENT 2: ŚCIEŻKI PLIKÓW, ADRESY URL I SŁOWNIKI MAPUJĄCE
-# Definiujemy nazwy plików lokalnych (.parquet / .csv), źródło GeoJSON województw, endpoint API BZP oraz słowniki tłumaczące kody CPV i TERYT na czytelne etykiety.
+# SEGMENT 2: ŚCIEŻKI PLIKÓW, ADRESY URL, DANE SZTYWNE I SŁOWNIKI MAPUJĄCE
+# Definiujemy nazwy plików lokalnych (.parquet / .csv), źródło GeoJSON województw,
+# endpoint API BZP, awaryjne dane sztywne oraz słowniki CPV i TERYT.
 # =================================================================================================================================================================
 
 PARQUET_PATH = "bzp_products_delivery.parquet"
 CSV_PATH = "bzp_products_delivery.csv"
 GEOJSON_URL = "https://raw.githubusercontent.com/jusuff/PolandGeoJson/main/data/poland.voivodeships.json"
 BZP_API_URL = "https://ezamowienia.gov.pl/mo-board/api/v1/notice"
+
+# Sztywny zestaw zapasowy (gdy brak plików CSV/Parquet i brak odpowiedzi z API)
+STATIC_FALLBACK_RECORDS = [
+    {
+        "objectId": "static-001",
+        "bzpNumber": "2026/BZP 00000001/01",
+        "publicationDate": "2026-12-01T10:00:00Z",
+        "orderType": "Delivery",
+        "orderObject": "Dostawa zestawów komputerowych i monitorów biurowych",
+        "cpvCode": "30200000-1",
+        "organizationName": "Urząd Miasta Stołecznego Warszawy",
+        "organizationCity": "Warszawa",
+        "organizationProvince": "PL14",
+    },
+    {
+        "objectId": "static-002",
+        "bzpNumber": "2026/BZP 00000002/01",
+        "publicationDate": "2026-12-02T11:30:00Z",
+        "orderType": "Delivery",
+        "orderObject": "Dostawa wyrobów medycznych i środków dezynfekcyjnych",
+        "cpvCode": "33100000-1",
+        "organizationName": "Szpital Uniwersytecki w Krakowie",
+        "organizationCity": "Kraków",
+        "organizationProvince": "PL12",
+    },
+    {
+        "objectId": "static-003",
+        "bzpNumber": "2026/BZP 00000003/01",
+        "publicationDate": "2026-12-03T09:15:00Z",
+        "orderType": "Delivery",
+        "orderObject": "Dostawa oleju napędowego i etyliny dla taboru",
+        "cpvCode": "09134100-8",
+        "organizationName": "Zarząd Transportu Miejskiego w Gdańsku",
+        "organizationCity": "Gdańsk",
+        "organizationProvince": "PL22",
+    },
+    {
+        "objectId": "static-004",
+        "bzpNumber": "2026/BZP 00000004/01",
+        "publicationDate": "2026-12-04T14:00:00Z",
+        "orderType": "Delivery",
+        "orderObject": "Dostawa mebli biurowych i szaf aktowych",
+        "cpvCode": "39130000-2",
+        "organizationName": "Urząd Marszałkowski Województwa Dolnośląskiego",
+        "organizationCity": "Wrocław",
+        "organizationProvince": "PL02",
+    },
+    {
+        "objectId": "static-005",
+        "bzpNumber": "2026/BZP 00000005/01",
+        "publicationDate": "2026-12-05T08:45:00Z",
+        "orderType": "Delivery",
+        "orderObject": "Dostawa artykułów spożywczych do placówek oświatowych",
+        "cpvCode": "15800000-6",
+        "organizationName": "Miasto Poznań",
+        "organizationCity": "Poznań",
+        "organizationProvince": "PL30",
+    },
+]
 
 # Tłumaczenie pierwszych 2 cyfr kodu CPV na nazwy kategorii produktów
 
@@ -89,7 +149,8 @@ TERYT_2DIG_TO_NAME = {
 
 # ================================================================================================================================================
 # SEGMENT 3: FUNKCJE CZYSZCZĄCE, ZAPIS PLIKÓW I POBIERANIE Z API BZP
-# Wyciągamy prefiksy CPV i kody TERYT, zapisujemy/odświeżamy pliki CSV oraz Parquet, a także pobieramy ogłoszenia na żywo z API z obsługą limitów.
+# Wyciągamy prefiksy CPV i kody TERYT, zapisujemy/odświeżamy pliki CSV oraz
+# Parquet, wczytujemy dane sztywne oraz pobieramy do 500 zamówień z API BZP.
 # ================================================================================================================================================
 
 def extract_cpv_prefix(val) -> str:
@@ -123,6 +184,15 @@ def save_csv_and_parquet(df_to_save: pd.DataFrame) -> None:
     df_to_save.to_csv(CSV_PATH, index=False, encoding="utf-8-sig")
 
 
+def load_static_dataset() -> tuple[pd.DataFrame, str]:
+    """Wczytuje sztywny zbiór z Parquet/CSV lub awaryjnej listy rekordów."""
+    if os.path.exists(PARQUET_PATH):
+        return pd.read_parquet(PARQUET_PATH), f"Dane sztywne (plik: {PARQUET_PATH})"
+    if os.path.exists(CSV_PATH):
+        return pd.read_csv(CSV_PATH), f"Dane sztywne (plik: {CSV_PATH})"
+    return pd.DataFrame(STATIC_FALLBACK_RECORDS), "Dane sztywne (wbudowany zestaw startowy)"
+
+
 def _live_get_batch(session: requests.Session, params: dict) -> list[dict]:
     """Wykonuje zapytanie GET do API BZP z odstępem między próbami oraz obsługą 429/5xx."""
     headers = {"User-Agent": "Streamlit-BZP-App/1.0", "Accept": "application/json"}
@@ -152,50 +222,29 @@ def _live_get_batch(session: requests.Session, params: dict) -> list[dict]:
     return []
 
 
-@st.cache_data(ttl=1800, show_spinner="Pobieranie danych o dostawach z API e-Zamówień...")
-def fetch_live_delivery(days_back: int = 14) -> pd.DataFrame:
-    """Pobiera ogłoszenia z ostatnich N dni z API BZP i filtruje wyłącznie zamówienia na produkty (Delivery)."""
+@st.cache_data(ttl=1800, show_spinner="Pobieranie z API e-Zamówień (ostatnie 500 zamówień)...")
+def fetch_live_500_delivery(refresh_nonce: int = 0) -> pd.DataFrame:
+    """Pobiera z API BZP partię do 500 najnowszych ogłoszeń i filtruje produkty (Delivery)."""
+    _ = refresh_nonce  # wymusza nowe pobranie przy zmianie licznika w session_state
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    start_dt = now_utc - timedelta(days=days_back)
-    records = []
-    seen_ids = set()
-    win_start = start_dt
+    start_dt = now_utc - timedelta(days=14)
+
+    params = {
+        "NoticeType": "ContractNotice",
+        "PublicationDateFrom": start_dt.strftime("%Y-%m-%dT00:00:00"),
+        "PublicationDateTo": now_utc.strftime("%Y-%m-%dT23:59:59"),
+        "PageSize": 500,
+    }
 
     with requests.Session() as session:
-        while win_start <= now_utc:
-            win_end = min(win_start + timedelta(days=2), now_utc)
-            search_after = None
-            while True:
-                params = {
-                    "NoticeType": "ContractNotice",
-                    "PublicationDateFrom": win_start.strftime("%Y-%m-%dT00:00:00"),
-                    "PublicationDateTo": win_end.strftime("%Y-%m-%dT23:59:59"),
-                    "PageSize": 500,
-                }
-                if search_after:
-                    params["SearchAfter"] = search_after
-                batch = _live_get_batch(session, params)
-                if not batch:
-                    break
-                for row in batch:
-                    rid = str(row.get("objectId") or row.get("bzpNumber") or "")
-                    if rid and rid in seen_ids:
-                        continue
-                    if rid:
-                        seen_ids.add(rid)
-                    records.append(row)
-                if len(batch) < 500:
-                    break
-                last_id = batch[-1].get("objectId")
-                if not last_id or last_id == search_after:
-                    break
-                search_after = last_id
-            win_start = win_end + timedelta(seconds=1)
+        batch = _live_get_batch(session, params)
 
-    df_live = pd.DataFrame(records)
+    df_live = pd.DataFrame(batch)
     if df_live.empty or "orderType" not in df_live.columns:
         return pd.DataFrame()
-    return df_live[df_live["orderType"].astype(str).str.strip() == "Delivery"].reset_index(drop=True)
+
+    df_deliv = df_live[df_live["orderType"].astype(str).str.strip() == "Delivery"].copy()
+    return df_deliv.head(500).reset_index(drop=True)
 
 
 # ========================================================================================================================================
@@ -374,45 +423,52 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
 
 
 # ===================================================================================================================================================================================================================
-# SEGMENT 5: WCZYTANIE / ODŚWIEŻANIE PLIKÓW CSV & PARQUET ORAZ FILTRY
-# Obsługujemy przycisk odświeżania danych na żywo z API (z nadpisaniem plików CSV i Parquet), wczytanie istniejących plików z dysku lub pierwsze pobranie z API, a także wybór daty i kategorii CPV w panelu bocznym.
+# SEGMENT 5: WCZYTYWANIE DANYCH SZTYWNYCH / POBIERANIE Z API (500) ORAZ FILTRY
+# Zapewniamy osobne przełączanie między wczytywaniem danych sztywnych
+# (pliki CSV/Parquet lub zestaw awaryjny) a żywym pobieraniem z API (ostatnie
+# 500 zamówień), a także zapis/odświeżanie plików CSV i Parquet oraz filtry.
 # ===================================================================================================================================================================================================================
 
-if "force_api_refresh" not in st.session_state:
-    st.session_state["force_api_refresh"] = False
+if "data_mode" not in st.session_state:
+    st.session_state["data_mode"] = "static"  # "static" albo "api_500"
+
+if "api_refresh_nonce" not in st.session_state:
+    st.session_state["api_refresh_nonce"] = 0
 
 st.sidebar.header("1. Źródło danych")
-if st.sidebar.button("Odśwież na żywo z API BZP"):
-    st.cache_data.clear()
-    st.session_state["force_api_refresh"] = True
-    st.rerun()
 
-if st.session_state["force_api_refresh"]:
-    # Wymuszone pobranie świeżych danych z API i odświeżenie plików Parquet oraz CSV
-    raw_df = fetch_live_delivery(days_back=14)
-    if not raw_df.empty:
-        save_csv_and_parquet(raw_df)
-        st.sidebar.success("Odświeżono pliki CSV oraz Parquet na podstawie danych z API.")
-    st.session_state["force_api_refresh"] = False
-elif os.path.exists(PARQUET_PATH):
-    raw_df = pd.read_parquet(PARQUET_PATH)
-elif os.path.exists(CSV_PATH):
-    raw_df = pd.read_csv(CSV_PATH)
+col_s1, col_s2 = st.sidebar.columns(2)
+with col_s1:
+    if st.button("Dane sztywne", width="stretch"):
+        st.session_state["data_mode"] = "static"
+        st.rerun()
+
+with col_s2:
+    if st.button("API (500)", width="stretch"):
+        st.session_state["data_mode"] = "api_500"
+        st.session_state["api_refresh_nonce"] += 1
+        st.rerun()
+
+if st.session_state["data_mode"] == "api_500":
+    raw_df = fetch_live_500_delivery(refresh_nonce=st.session_state["api_refresh_nonce"])
+    if raw_df.empty:
+        st.sidebar.warning("API nie zwróciło zamówień Delivery — wczytano dane sztywne.")
+        raw_df, source_label = load_static_dataset()
+    else:
+        source_label = "Żywe API BZP (ostatnie 500 zamówień, filtr: Delivery)"
 else:
-    raw_df = fetch_live_delivery(days_back=14)
-    if not raw_df.empty:
-        save_csv_and_parquet(raw_df)
+    raw_df, source_label = load_static_dataset()
 
-# Opcjonalny przycisk ręcznego zapisu/odświeżenia plików CSV i Parquet z aktualnie załadowanych danych
+# Przycisk zapisu / aktualizacji plików CSV oraz Parquet
 if raw_df is not None and not raw_df.empty:
-    if st.sidebar.button("Zapisz / odśwież pliki CSV i Parquet"):
+    if st.sidebar.button("Zapisz / odśwież CSV i Parquet", width="stretch"):
         save_csv_and_parquet(raw_df)
-        st.sidebar.caption("Zapisano bzp_products_delivery.csv oraz bzp_products_delivery.parquet.")
+        st.sidebar.success("Zapisano bzp_products_delivery.csv oraz bzp_products_delivery.parquet.")
 
 df_all = prepare_df(raw_df)
 
 if df_all.empty:
-    st.warning("Brak danych o przetargach typu Dostawy. Spróbuj odświeżyć dane z API.")
+    st.warning("Brak danych o przetargach typu Dostawy. Spróbuj przełączyć źródło danych.")
     st.stop()
 
 # Filtrowanie według dat publikacji przetargów
@@ -474,7 +530,7 @@ else:
     df_filtered = df_all.copy()
     period_label = "brak daty publikacji"
 
-# Filtry kategori CPV
+# Filtry kategorii CPV
 
 categories_available = ["Wszystkie"] + sorted(df_filtered["product_category"].dropna().unique().tolist())
 selected_cat = st.sidebar.selectbox("Kategoria produktu (CPV):", categories_available)
@@ -517,7 +573,7 @@ st.sidebar.markdown(
 # =======================================================================================================
 
 st.title("Przetargi publiczne na produkty (e-Zamówienia / BZP)")
-st.caption(f"Aktywny filtr: **{period_label}** | Kategoria: **{selected_cat}**")
+st.caption(f"Źródło: **{source_label}** | Filtr: **{period_label}** | Kategoria: **{selected_cat}**")
 
 c1, c2, c3 = st.columns(3)
 c1.metric("Liczba przetargów", len(df_filtered))
