@@ -368,7 +368,7 @@ if valid_dates:
         )
         df_filtered = df_all[df_all["pub_date"] == selected_day].copy()
         period_label = f"dzień: {selected_day}"
-   elif date_mode == "Zakres dat (od – do)":
+    elif date_mode == "Zakres dat (od – do)":
         default_start = max(min_d, max_d - timedelta(days=6))
         picked = st.sidebar.date_input(
             "Wybierz zakres dat:",
@@ -381,7 +381,6 @@ if valid_dates:
             if len(picked) == 2:
                 d_from, d_to = picked[0], picked[1]
             elif len(picked) == 1:
-                # Użytkownik wybrał dopiero datę początkową — używamy jej jako tymczasowego końca zakresu
                 d_from = d_to = picked[0]
                 st.sidebar.caption("Wybierz drugą datę, aby zawęzić koniec zakresu.")
             else:
@@ -394,6 +393,9 @@ if valid_dates:
 
         df_filtered = df_all[(df_all["pub_date"] >= d_from) & (df_all["pub_date"] <= d_to)].copy()
         period_label = f"okres: {d_from} – {d_to}"
+    else:
+        df_filtered = df_all.copy()
+        period_label = f"cały zbiór: {min_d} – {max_d}"
 
 # Opcjonalny filtr kategorii CPV
 categories_available = ["Wszystkie"] + sorted(df_filtered["product_category"].dropna().unique().tolist())
