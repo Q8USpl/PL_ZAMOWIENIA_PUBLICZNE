@@ -452,7 +452,7 @@ if not df_hot.empty:
             facecolor="white",
             edgecolor="#CCCCCC",
         )
-        
+
         for _, r in df_hot.iterrows():
             ax.annotate(
                 f"{r['wojewodztwo'][:6]}.\n({int(r['liczba_przetargow'])})",
