@@ -1,3 +1,12 @@
+# Generowanie pliku app.py (do uruchomienia w Streamlit / przesłania na GitHub)
+# można wyłączyć celem zrobienia
+#%%writefile app.py
+
+# ===============================================================================
+# SEGMENT 1: IMPORTY I KONFIGURACJA APLIKACJI STREAMLIT
+# Ładujemy wymagane biblioteki oraz ustawiamy tytuł, ikonę i szeroki układ strony.
+# ================================================================================
+
 import json
 import os
 import random
@@ -20,10 +29,17 @@ st.set_page_config(
     layout="wide",
 )
 
+# =================================================================================================================================================================
+# SEGMENT 2: ŚCIEŻKI PLIKÓW, ADRESY URL I SŁOWNIKI MAPUJĄCE
+# Definiujemy nazwy plików lokalnych (.parquet / .csv), źródło GeoJSON województw, endpoint API BZP oraz słowniki tłumaczące kody CPV i TERYT na czytelne etykiety.
+# =================================================================================================================================================================
+
 PARQUET_PATH = "bzp_products_delivery.parquet"
 CSV_PATH = "bzp_products_delivery.csv"
 GEOJSON_URL = "https://raw.githubusercontent.com/jusuff/PolandGeoJson/main/data/poland.voivodeships.json"
 BZP_API_URL = "https://ezamowienia.gov.pl/mo-board/api/v1/notice"
+
+# Tłumaczenie pierwszych 2 cyfr kodu CPV na nazwy kategorii produktów
 
 CPV_2DIGIT_LABELS = {
     "03": "Rolnictwo, leśnictwo i rybołówstwo",
@@ -49,6 +65,8 @@ CPV_2DIGIT_LABELS = {
     "48": "Pakiety oprogramowania i systemy informatyczne",
 }
 
+# Mapowanie dwucyfrowego kodu TERYT na nazwę województwa
+
 TERYT_2DIG_TO_NAME = {
     "02": "Dolnośląskie",
     "04": "Kujawsko-pomorskie",
@@ -69,7 +87,13 @@ TERYT_2DIG_TO_NAME = {
 }
 
 
+# ================================================================================================================================================
+# SEGMENT 3: FUNKCJE CZYSZCZĄCE, ZAPIS PLIKÓW I POBIERANIE Z API BZP
+# Wyciągamy prefiksy CPV i kody TERYT, zapisujemy/odświeżamy pliki CSV oraz Parquet, a także pobieramy ogłoszenia na żywo z API z obsługą limitów.
+# ================================================================================================================================================
+
 def extract_cpv_prefix(val) -> str:
+    """Wyciąga 2 pierwsze cyfry z kodu CPV; w razie braku zwraca 'Brak CPV' lub 'Inne'."""
     if pd.isna(val):
         return "Brak CPV"
     digits = "".join(ch for ch in str(val) if ch.isdigit())
@@ -77,6 +101,7 @@ def extract_cpv_prefix(val) -> str:
 
 
 def extract_teryt_2dig(val) -> str:
+    """Normalizuje wartość województwa (np. 'PL14', '14', '14.0') do 2-cyfrowego kodu TERYT."""
     if pd.isna(val):
         return ""
     s = str(val).strip()
@@ -90,7 +115,16 @@ def extract_teryt_2dig(val) -> str:
     return ""
 
 
+def save_csv_and_parquet(df_to_save: pd.DataFrame) -> None:
+    """Zapisuje lub nadpisuje lokalne pliki Parquet oraz CSV."""
+    if df_to_save is None or df_to_save.empty:
+        return
+    df_to_save.to_parquet(PARQUET_PATH, index=False)
+    df_to_save.to_csv(CSV_PATH, index=False, encoding="utf-8-sig")
+
+
 def _live_get_batch(session: requests.Session, params: dict) -> list[dict]:
+    """Wykonuje zapytanie GET do API BZP z odstępem między próbami oraz obsługą 429/5xx."""
     headers = {"User-Agent": "Streamlit-BZP-App/1.0", "Accept": "application/json"}
     for attempt in range(1, 6):
         time.sleep(0.75 + random.uniform(0.05, 0.25))
@@ -120,6 +154,7 @@ def _live_get_batch(session: requests.Session, params: dict) -> list[dict]:
 
 @st.cache_data(ttl=1800, show_spinner="Pobieranie danych o dostawach z API e-Zamówień...")
 def fetch_live_delivery(days_back: int = 14) -> pd.DataFrame:
+    """Pobiera ogłoszenia z ostatnich N dni z API BZP i filtruje wyłącznie zamówienia na produkty (Delivery)."""
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     start_dt = now_utc - timedelta(days=days_back)
     records = []
@@ -163,14 +198,20 @@ def fetch_live_delivery(days_back: int = 14) -> pd.DataFrame:
     return df_live[df_live["orderType"].astype(str).str.strip() == "Delivery"].reset_index(drop=True)
 
 
+# ========================================================================================================================================
+# SEGMENT 4: PRZYGOTOWANIE TABELI I RYSOWANIE MAPY HOT-SPOTÓW
+# Standaryzujemy daty, kategorie CPV, miasta i kody TERYT, ładujemy GeoJSON województw i rysujemy mapę bez zewnętrznych kafelków mapowych.
+# ========================================================================================================================================
+
 def prepare_df(data: pd.DataFrame) -> pd.DataFrame:
+    """Filtruje dostawy (Delivery) oraz przygotowuje kolumny daty, CPV, miasta i województwa."""
     if data.empty:
         return data
     d = data.copy()
     if "orderType" in d.columns:
         d = d[d["orderType"].astype(str).str.strip() == "Delivery"].copy()
 
-    # Parsowanie daty publikacji do obiektu datetime.date
+    # Parsowanie daty publikacji do obiektu datetime.date w strefie Europe/Warsaw
     if "publicationDate" in d.columns:
         dt_series = pd.to_datetime(d["publicationDate"], errors="coerce", utc=True)
         d["pub_date"] = dt_series.dt.tz_convert("Europe/Warsaw").dt.date
@@ -198,6 +239,7 @@ def prepare_df(data: pd.DataFrame) -> pd.DataFrame:
 
 @st.cache_data(ttl=1800, show_spinner="Ładowanie granic województw (poland.voivodeships.json)...")
 def load_voiv_geojson() -> dict:
+    """Pobiera GeoJSON województw i ujednolica kod 'terc' do postaci 2-cyfrowej ('terc_2dig')."""
     req = urllib.request.Request(GEOJSON_URL, headers={"User-Agent": "Streamlit-BZP-App/1.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         geojson_data = json.loads(resp.read().decode("utf-8"))
@@ -212,6 +254,7 @@ def load_voiv_geojson() -> dict:
 
 
 def feature_centroid(geometry: dict) -> tuple[float, float]:
+    """Wyznacza przybliżony środek ciężkości (lon, lat) z geometrii poligonu/multipoligonu."""
     coords: list[tuple[float, float]] = []
 
     def collect_pts(obj):
@@ -229,6 +272,7 @@ def feature_centroid(geometry: dict) -> tuple[float, float]:
 
 
 def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str, int], title_suffix: str):
+    """Rysuje mapę województw i ognisk (hot-spotów) na podstawie poland.voivodeships.json."""
     hotspot_rows = []
     for feat in voiv_geojson.get("features", []):
         props = feat.get("properties", {})
@@ -316,7 +360,7 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
     sm.set_array([])
     cbar = fig.colorbar(sm, ax=ax, fraction=0.036, pad=0.02)
-    cbar.set_label("Liczba przetargów (Delivery)", fontsize=9.5)
+    cbar.set_label("Liczba przetargów", fontsize=9.5)
 
     ax.set_xlim(13.8, 24.5)
     ax.set_ylim(48.9, 55.1)
@@ -329,25 +373,50 @@ def render_hotspot_map_matplotlib(voiv_geojson: dict, counts_by_teryt: dict[str,
     return fig
 
 
-# --- Wczytanie danych ---
+# ===================================================================================================================================================================================================================
+# SEGMENT 5: WCZYTANIE / ODŚWIEŻANIE PLIKÓW CSV & PARQUET ORAZ FILTRY
+# Obsługujemy przycisk odświeżania danych na żywo z API (z nadpisaniem plików CSV i Parquet), wczytanie istniejących plików z dysku lub pierwsze pobranie z API, a także wybór daty i kategorii CPV w panelu bocznym.
+# ===================================================================================================================================================================================================================
+
+if "force_api_refresh" not in st.session_state:
+    st.session_state["force_api_refresh"] = False
+
 st.sidebar.header("1. Źródło danych")
 if st.sidebar.button("Odśwież na żywo z API BZP"):
     st.cache_data.clear()
+    st.session_state["force_api_refresh"] = True
+    st.rerun()
 
-if os.path.exists(PARQUET_PATH):
+if st.session_state["force_api_refresh"]:
+    # Wymuszone pobranie świeżych danych z API i odświeżenie plików Parquet oraz CSV
+    raw_df = fetch_live_delivery(days_back=14)
+    if not raw_df.empty:
+        save_csv_and_parquet(raw_df)
+        st.sidebar.success("Odświeżono pliki CSV oraz Parquet na podstawie danych z API.")
+    st.session_state["force_api_refresh"] = False
+elif os.path.exists(PARQUET_PATH):
     raw_df = pd.read_parquet(PARQUET_PATH)
 elif os.path.exists(CSV_PATH):
     raw_df = pd.read_csv(CSV_PATH)
 else:
     raw_df = fetch_live_delivery(days_back=14)
+    if not raw_df.empty:
+        save_csv_and_parquet(raw_df)
+
+# Opcjonalny przycisk ręcznego zapisu/odświeżenia plików CSV i Parquet z aktualnie załadowanych danych
+if raw_df is not None and not raw_df.empty:
+    if st.sidebar.button("Zapisz / odśwież pliki CSV i Parquet"):
+        save_csv_and_parquet(raw_df)
+        st.sidebar.caption("Zapisano bzp_products_delivery.csv oraz bzp_products_delivery.parquet.")
 
 df_all = prepare_df(raw_df)
 
 if df_all.empty:
-    st.warning("Brak danych o przetargach typu Dostawy (Delivery). Spróbuj odświeżyć dane z API.")
+    st.warning("Brak danych o przetargach typu Dostawy. Spróbuj odświeżyć dane z API.")
     st.stop()
 
-# --- Interaktywny wybór daty ---
+# Filtrowanie według dat publikacji przetargów
+
 st.sidebar.header("2. Wybór daty / okresu")
 valid_dates = sorted(df_all["pub_date"].dropna().unique())
 
@@ -359,6 +428,8 @@ if valid_dates:
         index=1,
     )
 
+    # Filtr na jeden wybrany dzień
+
     if date_mode == "Konkretny dzień":
         selected_day = st.sidebar.date_input(
             "Wybierz dzień publikacji:",
@@ -368,6 +439,9 @@ if valid_dates:
         )
         df_filtered = df_all[df_all["pub_date"] == selected_day].copy()
         period_label = f"dzień: {selected_day}"
+
+    # Filtr okresowy
+
     elif date_mode == "Zakres dat (od – do)":
         default_start = max(min_d, max_d - timedelta(days=6))
         picked = st.sidebar.date_input(
@@ -396,19 +470,57 @@ if valid_dates:
     else:
         df_filtered = df_all.copy()
         period_label = f"cały zbiór: {min_d} – {max_d}"
+else:
+    df_filtered = df_all.copy()
+    period_label = "brak daty publikacji"
 
-# Opcjonalny filtr kategorii CPV
+# Filtry kategori CPV
+
 categories_available = ["Wszystkie"] + sorted(df_filtered["product_category"].dropna().unique().tolist())
 selected_cat = st.sidebar.selectbox("Kategoria produktu (CPV):", categories_available)
 if selected_cat != "Wszystkie":
     df_filtered = df_filtered[df_filtered["product_category"] == selected_cat].copy()
 
-# --- Nagłówek i metryki ---
+# Guzik Konsola Administratora
+
+ADMIN_CONSOLE_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+st.sidebar.markdown("---")
+st.sidebar.markdown(
+    f"""
+    <div style="margin-top: 8px; margin-bottom: 12px;">
+        <a href="{ADMIN_CONSOLE_URL}" target="_blank" rel="noopener noreferrer"
+           style="
+               display: block;
+               width: 100%;
+               text-align: center;
+               padding: 0.5rem 0.9rem;
+               background-color: #262730;
+               color: #ffffff;
+               text-decoration: none;
+               border-radius: 0.5rem;
+               border: 1px solid rgba(250, 250, 250, 0.25);
+               font-weight: 500;
+               font-size: 0.9rem;
+               box-sizing: border-box;
+           ">
+            Konsola Administratora
+        </a>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# =======================================================================================================
+# SEGMENT 6: METRYKI, WYKRESY (DYNAMIKA, TOP 10 PRODUKTÓW, TOP 10 MIAST), MAPA HOT-SPOTÓW, PODGLĄD TABELI
+# =======================================================================================================
+
 st.title("Przetargi publiczne na produkty (e-Zamówienia / BZP)")
 st.caption(f"Aktywny filtr: **{period_label}** | Kategoria: **{selected_cat}**")
 
 c1, c2, c3 = st.columns(3)
-c1.metric("Liczba przetargów (Delivery)", len(df_filtered))
+c1.metric("Liczba przetargów", len(df_filtered))
 c2.metric("Unikalne miasta zamawiających", df_filtered["city_clean"].nunique() if not df_filtered.empty else 0)
 c3.metric("Kategorie produktów (CPV)", df_filtered["cpv_2digit"].nunique() if not df_filtered.empty else 0)
 
@@ -419,7 +531,6 @@ if df_filtered.empty:
 count_col = "objectId" if "objectId" in df_filtered.columns else "city_clean"
 total_n = max(len(df_filtered), 1)
 
-# --- Dynamika w czasie (zmiana liczby przetargów w wybranym okresie) ---
 st.subheader("Dynamika liczby przetargów w czasie")
 daily_counts = (
     df_filtered.dropna(subset=["pub_date"])
@@ -438,7 +549,6 @@ if not daily_counts.empty:
     )
     st.plotly_chart(fig_trend, use_container_width=True)
 
-# --- TOP 10 produktów i TOP 10 miast ---
 col_left, col_right = st.columns(2)
 
 with col_left:
@@ -490,8 +600,7 @@ with col_right:
     fig_c.update_traces(textposition="outside")
     st.plotly_chart(fig_c, use_container_width=True)
 
-# --- Mapa hot-spotów Polski (poland.voivodeships.json, TERYT == terc) ---
-st.subheader("Mapa hot-spotów według województw (TERYT = terc)")
+st.subheader("Mapa hot-spotów według województw")
 voiv_geojson = load_voiv_geojson()
 woj_counts = (
     df_filtered[df_filtered["teryt_2dig"] != ""]
@@ -502,39 +611,19 @@ counts_map = dict(zip(woj_counts["teryt_2dig"], woj_counts["liczba_przetargow"])
 fig_map = render_hotspot_map_matplotlib(voiv_geojson, counts_map, period_label)
 st.pyplot(fig_map, use_container_width=True)
 
-# --- Podgląd wybranych rekordów ---
 with st.expander("Podgląd przefiltrowanych ogłoszeń"):
     preview_cols = [
-        c for c in ["pub_date", "bzpNumber", "product_category", "cpvCode", "organizationName", "city_clean", "wojewodztwo", "orderObject"]
+        c
+        for c in [
+            "pub_date",
+            "bzpNumber",
+            "product_category",
+            "cpvCode",
+            "organizationName",
+            "city_clean",
+            "wojewodztwo",
+            "orderObject",
+        ]
         if c in df_filtered.columns
     ]
     st.dataframe(df_filtered[preview_cols].head(100), use_container_width=True)
-
-# --- Guzik "Konsola Administratora" na samym dole lewego paska bocznego ---
-ADMIN_CONSOLE_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-
-st.sidebar.markdown("---")
-st.sidebar.markdown(
-    f"""
-    <div style="margin-top: 8px; margin-bottom: 12px;">
-        <a href="{ADMIN_CONSOLE_URL}" target="_blank" rel="noopener noreferrer"
-           style="
-               display: block;
-               width: 100%;
-               text-align: center;
-               padding: 0.5rem 0.9rem;
-               background-color: #262730;
-               color: #ffffff;
-               text-decoration: none;
-               border-radius: 0.5rem;
-               border: 1px solid rgba(250, 250, 250, 0.25);
-               font-weight: 500;
-               font-size: 0.9rem;
-               box-sizing: border-box;
-           ">
-            Konsola Administratora
-        </a>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
